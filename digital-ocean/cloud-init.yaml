@@ -145,6 +145,7 @@ runcmd:
     Network=host
     Volume=/var/lib/headscale/headscale-data:/etc/headscale:ro,z
     Volume=/var/lib/headscale/headscale-db:/var/lib/headscale:z
+    Exec=serve
 
     [Service]
     Restart=always
