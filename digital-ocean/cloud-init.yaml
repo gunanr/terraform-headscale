@@ -94,7 +94,7 @@ runcmd:
 
     ${HEADSCALE_DOMAIN} {
       tls {
-        dns cloudflare {env.CF_API_TOKEN}
+        dns cloudflare {env.CLOUDFLARE_API_TOKEN}
       }
       reverse_proxy localhost:50443 {
         transport http {
@@ -114,13 +114,13 @@ runcmd:
     After=headscale.service
 
     [Container]
-    Image=docker.io/caddy:2
+    Image=ghcr.io/caddybuilds/caddy-cloudflare:latest
     AutoUpdate=registry
     Network=host
     Volume=/var/lib/headscale/Caddyfile:/etc/caddy/Caddyfile:ro,z
-    Volume=/var/lib/headscale/caddy-data:/data
-    Volume=/var/lib/headscale/caddy-config:/config
-    Secret=CF_API_TOKEN,type=env,target=CF_API_TOKEN
+    Volume=/var/lib/headscale/caddy-data:/data:z
+    Volume=/var/lib/headscale/caddy-config:/config:z
+    Secret=CLOUDFLARE_API_TOKEN,type=env,target=CLOUDFLARE_API_TOKEN
 
     [Service]
     Restart=always
@@ -130,7 +130,7 @@ runcmd:
     EOF
   
   # Caddy quadlet secrets (for Cloudflare API token)
-  - printf ${CF_API_TOKEN} | podman secret create CF_API_TOKEN -
+  - printf ${CF_API_TOKEN} | podman secret create CLOUDFLARE_API_TOKEN -
 
   # Headscale quadlet (system-wide)
   - |
