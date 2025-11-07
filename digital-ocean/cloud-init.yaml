@@ -2,18 +2,6 @@
 timezone: UTC
 locale: en_US.UTF-8
 
-# --- Update cloud-init EARLY (BOOTCMD) ---
-bootcmd:
-  - dnf update cloud-init -y
-  - reboot  # Reboot to apply updated cloud-init
-
-# --- FORCE MODULES TO RUN ---
-cloud_config_modules:
-  - [users, always]
-  - [packages, always]
-  - [runcmd, always]
-  - [bootcmd, single]
-
 # --- User Configuration ---
 users:
   - name: headscale

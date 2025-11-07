@@ -15,7 +15,6 @@ variable "region" {
   type        = string
   default     = "nyc3" # NYC - low latency US
 }
-
 variable "headscale_domain" {
   description = "Domain for Headscale (e.g., hs.yourdomain.com)"
   type        = string
