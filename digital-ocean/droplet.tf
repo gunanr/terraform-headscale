@@ -1,4 +1,3 @@
-# Find Rocky Linux 9 image
 resource "digitalocean_ssh_key" "headscale" {
   name       = var.ssh_key_name
   public_key = var.ssh_public_key
@@ -16,8 +15,8 @@ resource "digitalocean_custom_image" "rocky9-x64" {
 resource "digitalocean_droplet" "headscale" {
   name     = "headscale-rocky9"
   size     = "s-1vcpu-512mb-10gb"
-  image    = digitalocean_custom_image.rocky9-x64.id
-  #image    = "rockylinux-9-x64"
+  #image    = digitalocean_custom_image.rocky9-x64.id
+  image    = "rockylinux-9-x64"
   region   = var.region
   vpc_uuid = digitalocean_vpc.headscale.id
   #ipv6     = "true"

@@ -2,12 +2,10 @@
 timezone: UTC
 locale: en_US.UTF-8
 
-# --- User Configuration ---
-users:
-  - name: headscale
-    sudo: "ALL=(ALL) NOPASSWD:ALL"
-    groups: "users,wheel"
-    shell: /bin/bash
+# --- FORCE MODULES TO RUN ---
+cloud_config_modules:
+  - users
+  - runcmd
 
 # --- Packages (AFTER UPDATE) ---
 package_update: true
@@ -19,33 +17,50 @@ packages:
 
 # --- RUNCMD (AFTER ALL ELSE) ---
 runcmd:
+  # Full system update (helps with older DO image)
+  - dnf update -y
+
+  # Install required packages (redundant with packages, but explicit)
   - dnf install -y podman git firewalld
+
+  # Enable and configure firewall
   - systemctl enable --now firewalld
   - firewall-cmd --permanent --add-service=https
   - firewall-cmd --permanent --add-port=3478/udp
   - firewall-cmd --reload
 
-  - mkdir -p /home/headscale/{headscale-data,headscale-db,caddy-data,caddy-config,.config/containers/systemd}
-  - chown -R headscale:headscale /home/headscale
+  # Create directories (system-wide; no user chown needed)
+  - mkdir -p /var/lib/headscale/{headscale-data,headscale-db,caddy-data,caddy-config}
+  - mkdir -p /etc/containers/systemd
 
+  # Headscale config (in /var/lib for persistence)
   - |
-    cat > /home/headscale/headscale-data/config.yaml <<EOF
+    cat > /var/lib/headscale/headscale-data/config.yaml <<EOF
     server_url: https://${HEADSCALE_DOMAIN}
 
-    listen_addr: 127.0.0.1:9090
+    listen_addr: 127.0.0.1:8080
     metrics_listen_addr: 127.0.0.1:9090
 
     grpc_listen_addr: 127.0.0.1:50443
     grpc_allow_insecure: false
 
-    ip_prefixes:
-      - 10.0.0.0/16
-      - 192.168.1.0/24
+    noise:
+      private_key_path: /var/lib/headscale/noise_private.key
 
-    private_key_path: /etc/headscale/private.key
+    prefixes:
+      v4: 100.64.0.0/10
+      v6: fd7a:115c:a1e0::/48
+      allocation: sequential
 
-    db_type: sqlite3
-    db_path: /var/lib/headscale/db.sqlite
+    dns:
+      magic_dns: false
+      base_domain: jslabs.tailnet
+      nameservers:
+        global:
+          - 1.1.1.1
+          - 1.0.0.1
+          - 2606:4700:4700::1111
+          - 2606:4700:4700::1001
 
     derp:
       server:
@@ -54,17 +69,24 @@ runcmd:
         region_code: headscale
         region_name: "Headscale Embedded DERP"
         stun_listen_addr: "0.0.0.0:3478"
+        private_key_path: /var/lib/headscale/derp_server_private.key
       urls:
         - https://controlplane.tailscale.com/derpmap/default
       auto_update_enabled: true
       update_frequency: 24h
 
+    database:
+      type: sqlite
+      sqlite:
+        path: /var/lib/headscale/db.sqlite
+
     log:
       level: info
     EOF
 
+  # Caddyfile (in /var/lib for consistency)
   - |
-    cat > /home/headscale/Caddyfile <<EOF
+    cat > /var/lib/headscale/Caddyfile <<EOF
     {
       acme_ca https://acme-v02.api.letsencrypt.org/directory
       email ${HEADSCALE_EMAIL}
@@ -72,7 +94,7 @@ runcmd:
 
     ${HEADSCALE_DOMAIN} {
       tls {
-        dns cloudflare ${CF_API_TOKEN}
+        dns cloudflare {env.CF_API_TOKEN}
       }
       reverse_proxy localhost:50443 {
         transport http {
@@ -82,8 +104,9 @@ runcmd:
     }
     EOF
 
+  # Caddy quadlet (system-wide)
   - |
-    cat > /home/headscale/.config/containers/systemd/caddy.container <<EOF
+    cat > /etc/containers/systemd/caddy.container <<EOF
     [Unit]
     Description=Caddy Web Server
     After=network-online.target
@@ -94,9 +117,10 @@ runcmd:
     Image=docker.io/caddy:2
     AutoUpdate=registry
     Network=host
-    Volume=/home/headscale/Caddyfile:/etc/caddy/Caddyfile:ro
-    Volume=/home/headscale/caddy-data:/data
-    Volume=/home/headscale/caddy-config:/config
+    Volume=/var/lib/headscale/Caddyfile:/etc/caddy/Caddyfile:ro,z
+    Volume=/var/lib/headscale/caddy-data:/data
+    Volume=/var/lib/headscale/caddy-config:/config
+    Secret=CF_API_TOKEN,type=env,target=CF_API_TOKEN
 
     [Service]
     Restart=always
@@ -104,9 +128,13 @@ runcmd:
     [Install]
     WantedBy=default.target
     EOF
+  
+  # Caddy quadlet secrets (for Cloudflare API token)
+  - printf ${CF_API_TOKEN} | podman secret create CF_API_TOKEN -
 
+  # Headscale quadlet (system-wide)
   - |
-    cat > /home/headscale/.config/containers/systemd/headscale.container <<EOF
+    cat > /etc/containers/systemd/headscale.container <<EOF
     [Unit]
     Description=Headscale Control Server
     After=network-online.target
@@ -115,8 +143,8 @@ runcmd:
     Image=docker.io/headscale/headscale:latest
     AutoUpdate=registry
     Network=host
-    Volume=/home/headscale/headscale-data:/etc/headscale
-    Volume=/home/headscale/headscale-db:/var/lib/headscale
+    Volume=/var/lib/headscale/headscale-data:/etc/headscale:ro,z
+    Volume=/var/lib/headscale/headscale-db:/var/lib/headscale:z
 
     [Service]
     Restart=always
@@ -126,8 +154,11 @@ runcmd:
     WantedBy=default.target
     EOF
 
-  - su - headscale -c "systemctl --user daemon-reload"
-  - su - headscale -c "systemctl --user start headscale.service caddy.service"
-  - echo "0 3 * * * /usr/bin/systemctl --user restart headscale.service caddy.service" | su - headscale -c "crontab -"
+  # Reload systemd, enable, and start services (system-level)
+  - systemctl daemon-reload
+  - systemctl restart --now headscale caddy
+
+  # System crontab for daily restarts (instead of user crontab)
+  - echo "0 3 * * * /usr/bin/systemctl restart headscale caddy" >> /etc/crontab
 
 final_message: "Headscale + HTTPS ready at https://${HEADSCALE_DOMAIN}"

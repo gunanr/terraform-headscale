@@ -1,5 +1,5 @@
 resource "oci_core_instance" "headscale" {
-  availability_domain = data.oci_identity_availability_domains.ads.availability_domains[2].name
+  availability_domain = data.oci_identity_availability_domains.ads.availability_domains[0].name
   compartment_id      = var.compartment_id
   shape               = "VM.Standard.A1.Flex"
   display_name        = "headscale-headnode"
