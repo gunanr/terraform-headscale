@@ -19,6 +19,7 @@ packages:
 
 # --- RUNCMD (AFTER ALL ELSE) ---
 runcmd:
+  - dnf install -y podman git firewalld
   - systemctl enable --now firewalld
   - firewall-cmd --permanent --add-service=https
   - firewall-cmd --permanent --add-port=3478/udp

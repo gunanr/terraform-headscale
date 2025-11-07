@@ -8,6 +8,7 @@ resource "digitalocean_custom_image" "rocky9-x64" {
   name         = "rocky9-x64"
   url          = "https://dl.rockylinux.org/pub/rocky/9/images/x86_64/Rocky-9-GenericCloud-Base.latest.x86_64.qcow2"
   regions      = [var.region]
+  #distribution = "Rocky Linux"
   distribution = "CentOS"
   description  = "RockyLinux9 latest qcow image"
 }
@@ -16,6 +17,7 @@ resource "digitalocean_droplet" "headscale" {
   name     = "headscale-rocky9"
   size     = "s-1vcpu-512mb-10gb"
   image    = digitalocean_custom_image.rocky9-x64.id
+  #image    = "rockylinux-9-x64"
   region   = var.region
   vpc_uuid = digitalocean_vpc.headscale.id
   #ipv6     = "true"
