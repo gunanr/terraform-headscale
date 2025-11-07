@@ -1,0 +1,144 @@
+#cloud-config
+timezone: UTC
+locale: en_US.UTF-8
+
+# --- Update cloud-init EARLY (BOOTCMD) ---
+bootcmd:
+  - dnf update cloud-init -y
+  - reboot  # Reboot to apply updated cloud-init
+
+# --- FORCE MODULES TO RUN ---
+cloud_config_modules:
+  - [users, always]
+  - [packages, always]
+  - [runcmd, always]
+  - [bootcmd, single]
+
+# --- User Configuration ---
+users:
+  - name: headscale
+    sudo: "ALL=(ALL) NOPASSWD:ALL"
+    groups: "users,wheel"
+    shell: /bin/bash
+
+# --- Packages (AFTER UPDATE) ---
+package_update: true
+package_upgrade: true
+packages:
+  - podman
+  - git
+  - firewalld
+
+# --- RUNCMD (AFTER ALL ELSE) ---
+runcmd:
+  - systemctl enable --now firewalld
+  - firewall-cmd --permanent --add-service=https
+  - firewall-cmd --permanent --add-port=3478/udp
+  - firewall-cmd --reload
+
+  - mkdir -p /home/headscale/{headscale-data,headscale-db,caddy-data,caddy-config,.config/containers/systemd}
+  - chown -R headscale:headscale /home/headscale
+
+  - |
+    cat > /home/headscale/headscale-data/config.yaml <<EOF
+    server_url: https://${HEADSCALE_DOMAIN}
+
+    listen_addr: 127.0.0.1:9090
+    metrics_listen_addr: 127.0.0.1:9090
+
+    grpc_listen_addr: 127.0.0.1:50443
+    grpc_allow_insecure: false
+
+    ip_prefixes:
+      - 10.0.0.0/16
+      - 192.168.1.0/24
+
+    private_key_path: /etc/headscale/private.key
+
+    db_type: sqlite3
+    db_path: /var/lib/headscale/db.sqlite
+
+    derp:
+      server:
+        enabled: true
+        region_id: 999
+        region_code: headscale
+        region_name: "Headscale Embedded DERP"
+        stun_listen_addr: "0.0.0.0:3478"
+      urls:
+        - https://controlplane.tailscale.com/derpmap/default
+      auto_update_enabled: true
+      update_frequency: 24h
+
+    log:
+      level: info
+    EOF
+
+  - |
+    cat > /home/headscale/Caddyfile <<EOF
+    {
+      acme_ca https://acme-v02.api.letsencrypt.org/directory
+      email ${HEADSCALE_EMAIL}
+    }
+
+    ${HEADSCALE_DOMAIN} {
+      tls {
+        dns cloudflare ${CF_API_TOKEN}
+      }
+      reverse_proxy localhost:50443 {
+        transport http {
+          versions h2c
+        }
+      }
+    }
+    EOF
+
+  - |
+    cat > /home/headscale/.config/containers/systemd/caddy.container <<EOF
+    [Unit]
+    Description=Caddy Web Server
+    After=network-online.target
+    Requires=headscale.service
+    After=headscale.service
+
+    [Container]
+    Image=docker.io/caddy:2
+    AutoUpdate=registry
+    Network=host
+    Volume=/home/headscale/Caddyfile:/etc/caddy/Caddyfile:ro
+    Volume=/home/headscale/caddy-data:/data
+    Volume=/home/headscale/caddy-config:/config
+
+    [Service]
+    Restart=always
+
+    [Install]
+    WantedBy=default.target
+    EOF
+
+  - |
+    cat > /home/headscale/.config/containers/systemd/headscale.container <<EOF
+    [Unit]
+    Description=Headscale Control Server
+    After=network-online.target
+
+    [Container]
+    Image=docker.io/headscale/headscale:latest
+    AutoUpdate=registry
+    Network=host
+    Volume=/home/headscale/headscale-data:/etc/headscale
+    Volume=/home/headscale/headscale-db:/var/lib/headscale
+
+    [Service]
+    Restart=always
+    TimeoutStartSec=900
+
+    [Install]
+    WantedBy=default.target
+    EOF
+
+  - su - headscale -c "systemctl --user daemon-reload"
+  - su - headscale -c "systemctl --user start headscale.service caddy.service"
+  - echo "0 3 * * * /usr/bin/systemctl --user restart headscale.service caddy.service" | su - headscale -c "crontab -"
+
+final_message: "Headscale + HTTPS ready at https://${HEADSCALE_DOMAIN}"

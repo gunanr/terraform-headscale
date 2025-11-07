@@ -1,0 +1,7 @@
+do_token         = ""
+ssh_public_key   = ""
+ssh_key_name     = ""
+region           = ""
+headscale_domain = ""
+headscale_email  = ""
+cf_api_token     = ""
