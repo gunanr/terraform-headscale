@@ -128,9 +128,6 @@ runcmd:
     [Install]
     WantedBy=default.target
     EOF
-  
-  # Caddy quadlet secrets (for Cloudflare API token)
-  - printf ${CF_API_TOKEN} | podman secret create CLOUDFLARE_API_TOKEN -
 
   # Headscale quadlet (system-wide)
   - |
